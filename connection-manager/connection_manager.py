@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Publish this host's network addresses and maintain its public AAAA record."""
 
+import ipaddress
 import os
 import subprocess
 import sys
@@ -31,7 +32,14 @@ _last_dns_check = 0.0
 _last_known_ipv6 = None
 
 def _get_current_ipv6():
-    """Get this machine's stable global IPv6 address."""
+    """Get this machine's stable global IPv6 address.
+
+    Fail closed: return None (and update nothing) unless the IPv6
+    default-route interface has a non-temporary, globally routable
+    address. Never fall back to scanning all interfaces -- that can
+    pick up a WireGuard ULA such as fd42:42:42::5 and publish it as
+    the public AAAA record.
+    """
     try:
         iface = subprocess.check_output(
             "ip -6 route show default | awk '{print $5; exit}'",
@@ -39,15 +47,21 @@ def _get_current_ipv6():
             text=True,
             timeout=10,
         ).strip()
+        if not iface:
+            print("[ddns] No IPv6 default route; not updating DNS", flush=True)
+            return None
         output = subprocess.check_output(
-            f"ip -6 addr show {iface} scope global",
+            f"ip -6 addr show dev {iface} scope global",
             shell=True,
             text=True,
             timeout=10,
         )
         for line in output.splitlines():
             if "inet6" in line and "temporary" not in line:
-                return line.split()[1].split("/")[0]
+                addr = ipaddress.ip_address(line.split()[1].split("/")[0])
+                if addr.is_global:
+                    return str(addr)
+                print(f"[ddns] Skipping non-global IPv6 {addr} on {iface}", flush=True)
     except Exception as exc:
         print(f"[ddns] Failed to get IPv6: {exc}", flush=True)
     return None
