@@ -52,6 +52,7 @@ HDD_MOUNT = "/mnt/hdd"             # Pi-local mountpoint ("" disables HDD)
 HDD_DEVICE = "<HDD_BY_ID>"  # whole disk, NOT partition
 HDD_PATTERNS = ("[s]yncthing", "[r]sync")  # local writers to stop before unmount
                                  # (bracket trick: never match our own shell)
+HDD_SERVICES = ("nginx.service", "sftpgo.service")  # systemd units: stop before spindown, start after reattach
 HDD_USB = "<HDD_USB_PORT>"                    # suffix under /sys/bus/usb/devices
 HDD_WAKE_DELAY = 90                # seconds after etherwake before reattach
 
@@ -245,6 +246,9 @@ def spindown_hdd(dry_run=DRY_RUN):
     platters stop, device stays visible and auto-wakes on next access.
     """
     print(f"[hdd] SPINDOWN -> mount={HDD_MOUNT}", flush=True)
+    for svc in HDD_SERVICES:
+        print(f"[hdd] stopping service: {svc}", flush=True)
+        run(["sudo", "systemctl", "stop", svc], dry_run, timeout=60)
     stop_local_writers(dry_run)
     run(["sync"], dry_run, timeout=60)
     if dry_run:
@@ -254,12 +258,14 @@ def spindown_hdd(dry_run=DRY_RUN):
     try:
         # Unmount stacked mounts too (mount -a over an existing mount
         # stacks a second instance; one umount is not enough).
+        mounted = True
         for i in range(3):
             r = subprocess.run(["findmnt", HDD_MOUNT], capture_output=True,
                                timeout=10)
             if r.returncode != 0:
                 print(f"[hdd] {HDD_MOUNT} not mounted, skip unmount",
                       flush=True)
+                mounted = False
                 break
             print(f"[hdd] unmounting {HDD_MOUNT} (pass {i + 1})", flush=True)
             # NOTE: fstab mounts are NOT managed by udisks (udisksctl
@@ -286,8 +292,20 @@ def spindown_hdd(dry_run=DRY_RUN):
                       flush=True)
                 run(["sudo", "udisksctl", "unmount", "-b", part],
                     False, timeout=60)
+        else:
+            # Loop exhausted without a "not mounted" break: re-check.
+            r = subprocess.run(["findmnt", HDD_MOUNT], capture_output=True,
+                               timeout=10)
+            mounted = (r.returncode == 0)
+        if mounted:
+            print(f"[hdd] {HDD_MOUNT} still mounted after unmount attempts; "
+                  f"refusing standby to avoid fs damage", flush=True)
+            return False
     except Exception as e:  # noqa: BLE001
         print(f"[hdd] unmount check failed: {e}", flush=True)
+        print("[hdd] refusing standby because mount state is unknown",
+              flush=True)
+        return False
     # udisksctl chokes on /dev/disk/by-id paths (colons break its object
     # lookup), so resolve to the real /dev/sdX node first.
     dev_node = os.path.realpath(HDD_DEVICE)
@@ -308,6 +326,8 @@ def reattach_hdd(dry_run=DRY_RUN):
     print(f"[hdd] REATTACH -> mount {HDD_MOUNT}", flush=True)
     if dry_run:
         print("(dry-run) would: mount (device stays enumerated)", flush=True)
+        for svc in reversed(HDD_SERVICES):
+            print(f"[hdd] (dry-run) would start service: {svc}", flush=True)
         return True
     dev_node = os.path.realpath(HDD_DEVICE)
     if not os.path.exists(dev_node):
@@ -321,21 +341,34 @@ def reattach_hdd(dry_run=DRY_RUN):
         except Exception as e:  # noqa: BLE001
             print(f"[hdd] USB re-authorize failed: {e}", flush=True)
         time.sleep(10)
+    mounted = False
     for _ in range(30):
         r = subprocess.run(["findmnt", HDD_MOUNT], capture_output=True,
                            timeout=10)
         if r.returncode == 0:
             print(f"{HDD_MOUNT} already mounted", flush=True)
-            return True
+            mounted = True
+            break
         time.sleep(2)
-    # fstab is fixed, so plain mount-by-mountpoint is the reliable path;
-    # udisks mount needs the partition node, not the mountpoint.
-    rc = run(["sudo", "mount", HDD_MOUNT], False, timeout=60)
-    if rc != 0:
-        part = os.path.realpath(HDD_DEVICE) + "1"
-        print(f"[hdd] fstab mount failed, trying udisksctl mount {part}",
+    if not mounted:
+        # fstab is fixed, so plain mount-by-mountpoint is the reliable path;
+        # udisks mount needs the partition node, not the mountpoint.
+        rc = run(["sudo", "mount", HDD_MOUNT], False, timeout=60)
+        if rc != 0:
+            part = os.path.realpath(HDD_DEVICE) + "1"
+            print(f"[hdd] fstab mount failed, trying udisksctl mount {part}",
+                  flush=True)
+            run(["udisksctl", "mount", "-b", part], False, timeout=60)
+        r = subprocess.run(["findmnt", HDD_MOUNT], capture_output=True,
+                           timeout=10)
+        mounted = (r.returncode == 0)
+    if not mounted:
+        print(f"[hdd] {HDD_MOUNT} not mounted; skipping service start",
               flush=True)
-        run(["udisksctl", "mount", "-b", part], False, timeout=60)
+        return False
+    for svc in reversed(HDD_SERVICES):
+        print(f"[hdd] starting service: {svc}", flush=True)
+        run(["sudo", "systemctl", "start", svc], False, timeout=60)
     return True
 
 
