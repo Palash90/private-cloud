@@ -39,7 +39,9 @@ SSH_TARGET = "<PC_USER>@<PC_IP>"   # PC to shut down
 # and sudo poweroff never runs (ssh dies with silent rc=255). [l]lama
 # matches "llama" but not the literal "[l]lama" in our own cmdline.
 SHUTDOWN_CMD = ("pkill -TERM -f '[l]lama-server'; "
-                "pkill -TERM -f '[c]omfy_main.py'; sleep 2; "
+                "pkill -TERM -f '[c]omfy_main.py'; "
+                "pkill -TERM -f '[u]nsloth'; "
+                "sleep 2; "
                 "sudo systemctl poweroff")
 SSH_KEY = os.path.expanduser("~/.ssh/powerctl_ed25519")
 SSH_RETRIES = 30
