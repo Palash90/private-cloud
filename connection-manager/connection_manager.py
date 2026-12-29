@@ -154,6 +154,9 @@ def _maybe_update_dns():
     interval = DDNS_CHECK_INTERVAL or 300
     if now - _last_dns_check < interval:
         return
+    if not DDNS_SUBDOMAINS:
+        print("[ddns] No DDNS_SUBDOMAIN configured; skipping", flush=True)
+        return
     _last_dns_check = now
     current_ip = _get_current_ipv6()
     if current_ip and current_ip != _last_known_ipv6:
