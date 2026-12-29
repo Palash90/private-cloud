@@ -1,0 +1,3 @@
+# Pi (blr-pi) — install as /etc/sudoers.d/powerctl-poweroff (owner root:root, mode 0440)
+# Allow Pi-local poweroff (does NOT cover systemctl stop/start of services).
+palash ALL=(ALL) NOPASSWD: /usr/bin/systemctl poweroff, /sbin/poweroff

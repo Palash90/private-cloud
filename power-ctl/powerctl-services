@@ -1,0 +1,3 @@
+# Allow power-cut-detect.service (running as User=palash) to stop/start
+# HDD-dependent services non-interactively during power-cut handling.
+palash ALL=(root) NOPASSWD: /usr/bin/systemctl stop nginx.service, /usr/bin/systemctl stop sftpgo.service, /usr/bin/systemctl start nginx.service, /usr/bin/systemctl start sftpgo.service

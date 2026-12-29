@@ -1,0 +1,3 @@
+# PC (big-boy, Ubuntu 26.04 sudo-rs) — install ON THE PC as /etc/sudoers.d/powerctl-poweroff (owner root:root, mode 0440)
+# Allow the Pi (SSH user palash, BatchMode, no tty) to run SHUTDOWN_CMD's `sudo systemctl poweroff` without a password.
+palash ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff
