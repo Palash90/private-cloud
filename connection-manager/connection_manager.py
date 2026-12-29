@@ -23,7 +23,9 @@ HEARTBEAT_URL = os.environ.get("HEARTBEAT_URL")
 GODADDY_API_KEY = os.environ.get("GODADDY_API_KEY")
 GODADDY_API_SECRET = os.environ.get("GODADDY_API_SECRET")
 DDNS_DOMAIN = os.environ.get("DDNS_DOMAIN")
-DDNS_SUBDOMAIN = os.environ.get("DDNS_SUBDOMAIN")
+DDNS_SUBDOMAINS = [
+    s.strip() for s in os.environ.get("DDNS_SUBDOMAIN", "").split(",") if s.strip()
+]
 DDNS_CHECK_INTERVAL = int(os.environ.get("DDNS_CHECK_INTERVAL", "300"))
 
 HEARTBEAT_INTERVAL = 10
@@ -120,10 +122,10 @@ def _send_heartbeat():
     print(f"[+] heartbeat sent: {payload}", flush=True)
 
 
-def _update_godaddy_aaaa(new_ip):
+def _update_godaddy_aaaa(subdomain, new_ip):
     url = (
         f"https://api.godaddy.com/v1/domains/{DDNS_DOMAIN}/records/AAAA/"
-        f"{DDNS_SUBDOMAIN}"
+        f"{subdomain}"
     )
     headers = {
         "Authorization": f"sso-key {GODADDY_API_KEY}:{GODADDY_API_SECRET}",
@@ -147,6 +149,7 @@ def _maybe_update_dns():
 
     if not (GODADDY_API_KEY and GODADDY_API_SECRET):
         return
+    
     now = time.time()
     interval = DDNS_CHECK_INTERVAL or 300
     if now - _last_dns_check < interval:
@@ -154,7 +157,11 @@ def _maybe_update_dns():
     _last_dns_check = now
     current_ip = _get_current_ipv6()
     if current_ip and current_ip != _last_known_ipv6:
-        if _update_godaddy_aaaa(current_ip):
+        all_ok = True
+        for subdomain in DDNS_SUBDOMAINS:
+            if not _update_godaddy_aaaa(subdomain, current_ip):
+                all_ok = False
+        if all_ok:
             _last_known_ipv6 = current_ip
 
 
